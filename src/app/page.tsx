@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, ArrowRight, Building2, Link as LinkIcon, CheckCircle2, BookmarkPlus, Loader2 } from 'lucide-react';
 
@@ -14,6 +14,21 @@ export default function Home() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const resultsRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to results when they arrive
+  useEffect(() => {
+    if (result && resultsRef.current) {
+      setTimeout(() => {
+        resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (resultsRef.current) {
+          resultsRef.current.style.transition = 'box-shadow 0.4s ease';
+          resultsRef.current.style.boxShadow = '0 0 0 3px rgba(139,92,246,0.4), 0 8px 40px rgba(139,92,246,0.15)';
+          setTimeout(() => { if (resultsRef.current) resultsRef.current.style.boxShadow = ''; }, 2000);
+        }
+      }, 100);
+    }
+  }, [result]);
 
   const handleResearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -194,6 +209,7 @@ export default function Home() {
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             className="w-full max-w-4xl mt-12 mb-20 overflow-hidden"
+            ref={resultsRef}
           >
             <div className="glass-panel border border-violet-500/30 rounded-3xl p-8 relative overflow-hidden">
               {/* Background accent */}
