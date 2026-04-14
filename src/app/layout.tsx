@@ -34,6 +34,9 @@ export default function RootLayout({
             <Link href="/dashboard" className="text-sm font-medium text-zinc-500 hover:text-zinc-900 transition-colors">
               Dashboard
             </Link>
+            <Link href="/training" className="text-sm font-medium text-zinc-500 hover:text-zinc-900 transition-colors">
+              Training
+            </Link>
           </nav>
         </header>
 

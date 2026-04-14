@@ -2,7 +2,21 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, ArrowRight, Building2, Link as LinkIcon, CheckCircle2, BookmarkPlus, Loader2 } from 'lucide-react';
+import { Sparkles, ArrowRight, Building2, Link as LinkIcon, CheckCircle2, BookmarkPlus, Loader2, ThumbsUp, ThumbsDown } from 'lucide-react';
+
+type Rating = 'good' | 'improve' | null;
+
+interface SectionRatings {
+  overview: Rating;
+  strategy: Rating;
+  gtmStrategy: Rating;
+}
+
+interface SavingState {
+  overview: boolean;
+  strategy: boolean;
+  gtmStrategy: boolean;
+}
 
 export default function Home() {
   const [name, setName] = useState('');
@@ -14,6 +28,8 @@ export default function Home() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [ratings, setRatings] = useState<SectionRatings>({ overview: null, strategy: null, gtmStrategy: null });
+  const [savingRating, setSavingRating] = useState<SavingState>({ overview: false, strategy: false, gtmStrategy: false });
   const resultsRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll to results when they arrive
@@ -38,6 +54,7 @@ export default function Home() {
     setResult(null);
     setSaved(false);
     setErrorMsg('');
+    setRatings({ overview: null, strategy: null, gtmStrategy: null });
 
     try {
       const res = await fetch('/api/research', {
@@ -69,15 +86,90 @@ export default function Home() {
         body: JSON.stringify(result),
       });
       const data = await res.json();
-      if (data.success) {
-        setSaved(true);
-      }
+      if (data.success) setSaved(true);
     } catch (error) {
       console.error('Save failed', error);
     } finally {
       setSaving(false);
     }
   };
+
+  const handleRate = async (section: keyof SectionRatings, rating: Rating) => {
+    if (!result || savingRating[section]) return;
+
+    // Toggle off if same rating clicked again
+    const newRating = ratings[section] === rating ? null : rating;
+    setRatings(prev => ({ ...prev, [section]: newRating }));
+
+    if (!newRating) return; // Just toggled off, no API call needed
+
+    setSavingRating(prev => ({ ...prev, [section]: true }));
+    try {
+      const content = result[section] || '';
+      await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          section,
+          content,
+          company_name: result.name,
+          rating: newRating,
+        }),
+      });
+    } catch (err) {
+      console.error('Rating save failed', err);
+    } finally {
+      setSavingRating(prev => ({ ...prev, [section]: false }));
+    }
+  };
+
+  // Renders thumbs up/down feedback bar for a section
+  function FeedbackBar({ section }: { section: keyof SectionRatings }) {
+    const rating = ratings[section];
+    const isSaving = savingRating[section];
+    return (
+      <div className="flex items-center gap-3 mt-4 pt-3 border-t border-black/5">
+        <span className="text-xs text-zinc-400 font-medium">Rate this section:</span>
+        <button
+          onClick={() => handleRate(section, 'good')}
+          disabled={isSaving}
+          title="Good — helpful and accurate"
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
+            rating === 'good'
+              ? 'bg-emerald-100 border-emerald-300 text-emerald-700'
+              : 'bg-white border-black/10 text-zinc-500 hover:border-emerald-300 hover:text-emerald-600 hover:bg-emerald-50'
+          }`}
+        >
+          {isSaving && rating !== 'good' ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <ThumbsUp className="w-3.5 h-3.5" />
+          )}
+          Good
+        </button>
+        <button
+          onClick={() => handleRate(section, 'improve')}
+          disabled={isSaving}
+          title="Needs improvement"
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
+            rating === 'improve'
+              ? 'bg-amber-100 border-amber-300 text-amber-700'
+              : 'bg-white border-black/10 text-zinc-500 hover:border-amber-300 hover:text-amber-600 hover:bg-amber-50'
+          }`}
+        >
+          {isSaving && rating !== 'improve' ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <ThumbsDown className="w-3.5 h-3.5" />
+          )}
+          Improve
+        </button>
+        {rating === 'good' && (
+          <span className="text-xs text-emerald-600 font-medium ml-1">Saved to Training ✓</span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col items-center justify-center min-h-[80vh] w-full mt-8">
@@ -145,28 +237,24 @@ export default function Home() {
 
               <div>
                 <label className="text-sm font-semibold text-zinc-700 mb-1.5 block">Category</label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    placeholder="e.g. Data Analytics"
-                    className="w-full bg-white border border-black/10 rounded-xl py-3 px-4 text-zinc-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-500/50 focus:border-violet-500 transition-all placeholder:text-zinc-400"
-                  />
-                </div>
+                <input
+                  type="text"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  placeholder="e.g. Data Analytics"
+                  className="w-full bg-white border border-black/10 rounded-xl py-3 px-4 text-zinc-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-500/50 focus:border-violet-500 transition-all placeholder:text-zinc-400"
+                />
               </div>
 
               <div>
                 <label className="text-sm font-semibold text-zinc-700 mb-1.5 block">Ecosystem Context (optional)</label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={ecosystemContext}
-                    onChange={(e) => setEcosystemContext(e.target.value)}
-                    placeholder="e.g. Confluent partner via Kafka integration"
-                    className="w-full bg-white border border-black/10 rounded-xl py-3 px-4 text-zinc-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-500/50 focus:border-violet-500 transition-all placeholder:text-zinc-400"
-                  />
-                </div>
+                <input
+                  type="text"
+                  value={ecosystemContext}
+                  onChange={(e) => setEcosystemContext(e.target.value)}
+                  placeholder="e.g. Confluent partner via Kafka integration"
+                  className="w-full bg-white border border-black/10 rounded-xl py-3 px-4 text-zinc-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-500/50 focus:border-violet-500 transition-all placeholder:text-zinc-400"
+                />
               </div>
             </div>
 
@@ -249,6 +337,7 @@ export default function Home() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12">
+                {/* Overview */}
                 <div className="space-y-4">
                   <h3 className="text-xs font-bold tracking-widest text-zinc-500 uppercase">
                     PARTNERSHIP OVERVIEW
@@ -261,8 +350,10 @@ export default function Home() {
                       </li>
                     ))}
                   </ul>
+                  <FeedbackBar section="overview" />
                 </div>
 
+                {/* Strategy */}
                 <div className="space-y-4">
                   <h3 className="text-xs font-bold tracking-widest text-[#8b5cf6] uppercase">
                     APPROACH STRATEGY FOR CONDENSE
@@ -275,9 +366,11 @@ export default function Home() {
                       </li>
                     ))}
                   </ul>
+                  <FeedbackBar section="strategy" />
                 </div>
               </div>
 
+              {/* GTM Strategy */}
               {result.gtmStrategy && (
                 <div className="mt-8 space-y-4">
                   <h3 className="text-xs font-bold tracking-widest text-[#10b981] uppercase flex items-center gap-2">
@@ -291,6 +384,7 @@ export default function Home() {
                       </li>
                     ))}
                   </ul>
+                  <FeedbackBar section="gtmStrategy" />
                 </div>
               )}
             </div>

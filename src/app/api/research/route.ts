@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { sql } from '@vercel/postgres';
 
-// Initialize the Gemini API client dynamically inside the request to ensure env vars are loaded
 export async function POST(request: Request) {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      console.error('GEMINI_API_KEY is completely missing from environment variables.');
       return NextResponse.json(
         { success: false, error: 'GEMINI_API_KEY is missing. Please add it to your Vercel Environment Variables and REDEPLOY.' },
         { status: 500 }
@@ -14,15 +13,49 @@ export async function POST(request: Request) {
     }
 
     const genAI = new GoogleGenerativeAI(apiKey);
-
     const body = await request.json();
     const { companyName, companyUrl, companyCategory, ecosystemContext } = body;
 
     if (!companyName) {
-      return NextResponse.json(
-        { success: false, error: 'Company name is required' },
-        { status: 400 }
-      );
+      return NextResponse.json({ success: false, error: 'Company name is required' }, { status: 400 });
+    }
+
+    // ── Fetch good-rated examples to guide Gemini ──────────────────────
+    let goodExamplesBlock = '';
+    try {
+      await sql`
+        CREATE TABLE IF NOT EXISTS feedback (
+          id SERIAL PRIMARY KEY,
+          section VARCHAR(50) NOT NULL,
+          content TEXT NOT NULL,
+          company_name VARCHAR(255),
+          rating VARCHAR(20) NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `;
+      const { rows } = await sql`
+        SELECT section, content, company_name
+        FROM feedback
+        WHERE rating = 'good'
+        ORDER BY created_at DESC
+        LIMIT 8
+      `;
+      if (rows.length > 0) {
+        const grouped: Record<string, string[]> = {};
+        rows.forEach((r: { section: string; content: string; company_name: string }) => {
+          if (!grouped[r.section]) grouped[r.section] = [];
+          grouped[r.section].push(`(for ${r.company_name || 'a partner'}): ${r.content.slice(0, 300)}`);
+        });
+        goodExamplesBlock = `
+    TRAINING CONTEXT — The following are real examples that users rated as high-quality. 
+    Use them as quality and tone benchmarks when writing your output:
+    ${Object.entries(grouped).map(([sec, items]) =>
+          `  [${sec.toUpperCase()}]\n  ${items.join('\n  ')}`
+        ).join('\n\n')}
+    `;
+      }
+    } catch {
+      // Non-fatal — proceed without examples if DB not ready
     }
 
     const model = genAI.getGenerativeModel({
@@ -33,7 +66,7 @@ export async function POST(request: Request) {
     const prompt = `
     You are an expert Go-To-Market and Corporate Strategy consultant working for Zeliot.
     Zeliot's flagship product is "Condense". Condense simplifies streaming data architecture, enabling building and scaling of real-time applications. It supports BYOC (Bring Your Own Cloud) deployments across GCP, AWS, and Azure. It has various 'Connectors' to pull real-time data from sources securely.
-
+    ${goodExamplesBlock}
     Your goal is to research and analyze the target company "${companyName}" ${companyUrl ? `(website: ${companyUrl})` : ''} 
     ${companyCategory ? `\nCategory: ${companyCategory}` : ''}
     ${ecosystemContext ? `\nEcosystem Context: ${ecosystemContext}` : ''}
@@ -50,19 +83,9 @@ export async function POST(request: Request) {
     const result = await model.generateContent(prompt);
     const parsed = JSON.parse(result.response.text());
 
-    let overview = '';
-    let strategy = '';
-    let gtmStrategy = '';
-
-    if (parsed.overview && Array.isArray(parsed.overview)) {
-      overview = parsed.overview.join('\n');
-    }
-    if (parsed.strategy && Array.isArray(parsed.strategy)) {
-      strategy = parsed.strategy.join('\n');
-    }
-    if (parsed.gtmStrategy && Array.isArray(parsed.gtmStrategy)) {
-      gtmStrategy = parsed.gtmStrategy.join('\n');
-    }
+    const overview = Array.isArray(parsed.overview) ? parsed.overview.join('\n') : '';
+    const strategy = Array.isArray(parsed.strategy) ? parsed.strategy.join('\n') : '';
+    const gtmStrategy = Array.isArray(parsed.gtmStrategy) ? parsed.gtmStrategy.join('\n') : '';
 
     return NextResponse.json({
       success: true,
@@ -76,7 +99,7 @@ export async function POST(request: Request) {
         gtmStrategy
       }
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error generating research:', error);
     return NextResponse.json(
       { success: false, error: 'AI Generation Failed. Please check if your Gemini API key is valid and has quota.' },
